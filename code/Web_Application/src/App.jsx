@@ -13,6 +13,7 @@
 
 import React, { useEffect, useState } from 'react';
 import AuthDialog from './components/AuthDialog.jsx';
+import DefaultPrivateChatView from './components/PrivateChatView.jsx';
 import EventsView from './views/EventsView.jsx';
 import MyPlansView from './views/MyPlansView.jsx';
 import FriendsView from './views/FriendsView.jsx';
@@ -79,7 +80,7 @@ function Dashboard({ user, onLogout, onUserChange, PrivateChatView }) {
   );
 }
 
-export default function App({ PrivateChatView } = {}) {
+export default function App({ PrivateChatView = DefaultPrivateChatView } = {}) {
   // null means logged out. The server decides, using the HttpOnly session cookie.
   const [user, setUser] = useState(null);
   const [checkingSession, setCheckingSession] = useState(true);

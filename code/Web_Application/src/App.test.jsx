@@ -172,6 +172,42 @@ describe('Friends going in the whole app', () => {
 });
 
 describe('Private chat entry in the whole app', () => {
+  it('uses the default private chat view to send, retry, and reload messages', async () => {
+    backend.follows = new Set(['1:2', '2:1', '1:3']);
+    const messagesPath = '/api/private-chats/1/messages';
+    backend.failNext('POST', messagesPath, 503);
+    render(<App />);
+    await logIn('alex');
+    goTo('Friends');
+    const following = within(await screen.findByRole('region', { name: /^Following/ }));
+    fireEvent.click(following.getByRole('button', { name: 'Message @sam' }));
+    const alexChat = within(await screen.findByRole('region', { name: 'Private chat with Sam' }));
+    fireEvent.change(await alexChat.findByLabelText('Message'), { target: { value: 'Meet at the event?' } });
+    fireEvent.click(alexChat.getByRole('button', { name: 'Send', exact: true }));
+    expect((await alexChat.findByRole('alert')).textContent).toBe('Simulated 503 failure.');
+    fireEvent.click(alexChat.getByRole('button', { name: 'Retry send' }));
+    expect(await alexChat.findByText('Meet at the event?')).toBeTruthy();
+    const attempts = backend.callsTo('POST', messagesPath);
+    expect(attempts).toHaveLength(2);
+    expect(attempts[0].body).toEqual(attempts[1].body);
+    expect(attempts[0].body.client_message_id).toMatch(/^[\da-f-]{36}$/i);
+
+    await logOut();
+    await logIn('sam');
+    goTo('Friends');
+    const samFollowing = within(await screen.findByRole('region', { name: /^Following/ }));
+    fireEvent.click(samFollowing.getByRole('button', { name: 'Message @alex' }));
+    const samChat = within(await screen.findByRole('region', { name: 'Private chat with Alex' }));
+    expect(await samChat.findByText('Meet at the event?')).toBeTruthy();
+    expect(samChat.getAllByText('Meet at the event?')).toHaveLength(1);
+
+    await logOut();
+    await logIn('pat');
+    goTo('Friends');
+    const patFollowers = within(await screen.findByRole('region', { name: /^Followers/ }));
+    expect(patFollowers.queryByRole('button', { name: 'Message @alex' })).toBeNull();
+  });
+
   it('opens the selected mutual friend’s chat and closes it after unfollowing', async () => {
     backend.follows = new Set(['1:2', '2:1', '1:3', '1:4', '4:1']);
     function MockChat({ conversation, currentUserId }) {
