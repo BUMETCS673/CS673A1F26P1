@@ -7,6 +7,8 @@
 // Notes/Verification: Vite build and frontend tests with mocked API responses.
 // Friends' plans (Daniel Winnie, taking over "friends going" from the Iteration 2 plan): Claude Code (Claude Opus), ~90%;
 // "See plans" for mutual follows and the friend's upcoming plans panel. Verified with src/views/FriendsView.test.jsx and a three-account browser check.
+// FV-100 (Junshuo Huang): Codex drafted the Message entry and panel wiring from the
+// team's mutual-follow requirement. Verified with the whole-app frontend tests.
 
 import React, { useEffect, useState } from 'react';
 import { followUser, getFollowers, getFollowing, getFriendPlans, searchUsers, unfollowUser } from '../api.js';
@@ -14,7 +16,7 @@ import { formatBostonTimeRange } from '../recommendations.js';
 import { personName } from '../friendsGoing.js';
 import './FriendsView.css';
 
-function AccountRow({ account, following, followsYou, disabled, onToggle, onShowPlans }) {
+function AccountRow({ account, following, followsYou, disabled, onToggle, onShowPlans, onMessage }) {
   const action = following ? 'Unfollow' : followsYou ? 'Follow back' : 'Follow';
   const relationship = following && followsYou ? 'Mutual' : following ? 'Following' : 'Follows you';
 
@@ -26,6 +28,17 @@ function AccountRow({ account, following, followsYou, disabled, onToggle, onShow
         {(following || followsYou) && <span className="category-badge">{relationship}</span>}
       </div>
       <div className="friends-row-actions">
+        {following && followsYou && onMessage && (
+          <button
+            className="secondary-button"
+            type="button"
+            aria-label={`Message @${account.username}`}
+            disabled={disabled}
+            onClick={() => onMessage(account)}
+          >
+            Message
+          </button>
+        )}
         {following && followsYou && onShowPlans && (
           <button
             className="secondary-button"
@@ -118,8 +131,9 @@ function FriendPlans({ friend, onEventSelect, onClose }) {
 /**
  * Props:
  *   onEventSelect  called with an event ID to show its details on the Events page
+ *   renderPrivateChat  optional renderer called with the selected friend and a close callback
  */
-export default function FriendsView({ onEventSelect }) {
+export default function FriendsView({ onEventSelect, renderPrivateChat }) {
   const [following, setFollowing] = useState([]);
   const [followers, setFollowers] = useState([]);
   const [listStatus, setListStatus] = useState('loading');
@@ -132,7 +146,19 @@ export default function FriendsView({ onEventSelect }) {
   const [saving, setSaving] = useState(false);
   const [actionError, setActionError] = useState('');
   const [notice, setNotice] = useState('');
-  const [planFriend, setPlanFriend] = useState(null);
+  const [openPanel, setOpenPanel] = useState(null);
+
+  function closePanel() {
+    setOpenPanel(null);
+  }
+
+  function showPlans(friend) {
+    setOpenPanel({ type: 'plans', friend });
+  }
+
+  function showChat(friend) {
+    setOpenPanel({ type: 'chat', friend });
+  }
 
   useEffect(() => {
     let mounted = true;
@@ -187,8 +213,7 @@ export default function FriendsView({ onEventSelect }) {
       if (wasFollowing) {
         await unfollowUser(account.id);
         setFollowing((previous) => previous.filter((person) => person.id !== account.id));
-        // No longer mutual, so their plans are no longer visible.
-        if (planFriend?.id === account.id) setPlanFriend(null);
+        setOpenPanel((panel) => panel?.friend.id === account.id ? null : panel);
         setNotice(`Unfollowed @${account.username}.`);
       } else {
         await followUser(account.id);
@@ -212,7 +237,8 @@ export default function FriendsView({ onEventSelect }) {
         followsYou={followers.some((person) => person.id === account.id)}
         disabled={saving || listStatus !== 'ready'}
         onToggle={toggleFollow}
-        onShowPlans={setPlanFriend}
+        onShowPlans={showPlans}
+        onMessage={renderPrivateChat ? showChat : undefined}
       />
     );
   }
@@ -257,14 +283,18 @@ export default function FriendsView({ onEventSelect }) {
           <button className="secondary-button" type="button" onClick={retryLists}>Retry</button>
         </div>
       )}
-      {planFriend && (
+      {openPanel?.type === 'plans' && (
         <FriendPlans
-          key={planFriend.id}
-          friend={planFriend}
+          key={openPanel.friend.id}
+          friend={openPanel.friend}
           onEventSelect={onEventSelect}
-          onClose={() => setPlanFriend(null)}
+          onClose={closePanel}
         />
       )}
+      {openPanel?.type === 'chat' && renderPrivateChat?.({
+        friend: openPanel.friend,
+        onClose: closePanel,
+      })}
       {listStatus === 'ready' && (
         <div className="friends-columns">
           <section className="panel" aria-labelledby="friends-following-heading">

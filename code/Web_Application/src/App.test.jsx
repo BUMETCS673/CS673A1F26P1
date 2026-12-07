@@ -6,6 +6,7 @@
 // AI-Assisted Areas: whole-app flows clicked through like a person would (FV-95 My Plans onward)
 // Human Contributions: Daniel Winnie: requirements and prompts, chose the flows, reviewed every change before committing
 // Notes/Verification: npm test; the same flows were also run in a real browser against the running project
+// FV-100 (Junshuo Huang): Codex drafted the Message entry regression using a mock chat view.
 
 import React from 'react';
 import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -167,6 +168,40 @@ describe('Friends going in the whole app', () => {
     const samCard = (await within(eventsPage()).findByRole('heading', { name: 'Harbor sunrise run' })).closest('article');
     fireEvent.click(within(samCard).getByRole('button', { name: 'View details' }));
     expect(await within(eventsPage()).findByText('Alex is going')).toBeTruthy();
+  });
+});
+
+describe('Private chat entry in the whole app', () => {
+  it('opens the selected mutual friend’s chat and closes it after unfollowing', async () => {
+    backend.follows = new Set(['1:2', '2:1', '1:3', '1:4', '4:1']);
+    function MockChat({ friend, currentUser, onClose }) {
+      return (
+        <section aria-label={`Chat with @${friend.username}`}>
+          <p>Chatting as @{currentUser.username}</p>
+          <button type="button" onClick={onClose}>Close chat</button>
+        </section>
+      );
+    }
+    render(<App PrivateChatView={MockChat} />);
+    await logIn('alex');
+    goTo('Friends');
+    const following = within(await screen.findByRole('region', { name: /^Following/ }));
+    expect(following.queryByRole('button', { name: 'Message @pat' })).toBeNull();
+    expect(following.getByRole('button', { name: 'See plans of @sam' })).toBeTruthy();
+
+    fireEvent.click(following.getByRole('button', { name: 'Message @sam' }));
+    const samChat = screen.getByRole('region', { name: 'Chat with @sam' });
+    expect(within(samChat).getByText('Chatting as @alex')).toBeTruthy();
+    fireEvent.click(within(samChat).getByRole('button', { name: 'Close chat' }));
+    expect(screen.queryByRole('region', { name: 'Chat with @sam' })).toBeNull();
+
+    fireEvent.click(following.getByRole('button', { name: 'Message @sam' }));
+    fireEvent.click(following.getByRole('button', { name: 'Message @bea' }));
+    expect(screen.queryByRole('region', { name: 'Chat with @sam' })).toBeNull();
+    expect(screen.getByRole('region', { name: 'Chat with @bea' })).toBeTruthy();
+    fireEvent.click(following.getByRole('button', { name: 'Unfollow @bea' }));
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Chat with @bea' })).toBeNull());
+    expect(following.queryByRole('button', { name: 'Message @bea' })).toBeNull();
   });
 });
 

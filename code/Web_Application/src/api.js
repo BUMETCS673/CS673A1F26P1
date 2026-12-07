@@ -9,6 +9,8 @@
 // Follow API wrappers (Junshuo Huang, FV-92): OpenAI Codex drafted the code from the existing API contract.
 // Overall AI Contribution (FV-92): 100% of the initial code draft.
 // Notes/Verification (FV-92): frontend tests with mocked API responses.
+// FV-100 (Junshuo Huang): Codex drafted the frontend adapter using the team's
+// open/history/send operations and retry ID. Route names are proposed for integration.
 
 // Small wrappers around the Python API. Relative URLs go through Vite's /api proxy,
 // and the browser sends the HttpOnly session cookie automatically.
@@ -46,6 +48,24 @@ export const getFollowing = () => request('/api/following');
 export const getFollowers = () => request('/api/followers');
 export const followUser = (id) => request(`/api/following/${id}`, { method: 'PUT' });
 export const unfollowUser = (id) => request(`/api/following/${id}`, { method: 'DELETE' });
+
+// Keep the proposed FV-100 routes in this adapter so the view can use a mock
+// during development. The view supplies the same client_message_id on retry.
+export const privateChatApi = {
+  openConversation(friendId, signal) {
+    return request(`/api/friends/${encodeURIComponent(friendId)}/conversation`, { method: 'PUT', signal });
+  },
+  listMessages(conversationId, signal) {
+    return request(`/api/conversations/${encodeURIComponent(conversationId)}/messages`, { signal });
+  },
+  sendMessage(conversationId, { text, client_message_id }, signal) {
+    return request(`/api/conversations/${encodeURIComponent(conversationId)}/messages`, {
+      method: 'POST',
+      body: { text, client_message_id },
+      signal,
+    });
+  },
+};
 
 export const getEvents = (limit = 5, offset = 0) =>
   request(`/api/events?limit=${limit}&offset=${offset}`);

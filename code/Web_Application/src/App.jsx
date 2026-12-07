@@ -8,6 +8,8 @@
 // Navigation (Junshuo Huang): OpenAI Codex drafted the navigation code from the team requirements.
 // Overall AI Contribution (navigation): 100% of the initial code draft.
 // Notes/Verification (navigation): Vite build and navigation smoke test.
+// FV-100 (Junshuo Huang): Codex drafted the connection from Friends to a supplied
+// private-chat view. The whole-app test uses a mock view and mocked responses.
 
 import React, { useEffect, useState } from 'react';
 import AuthDialog from './components/AuthDialog.jsx';
@@ -15,12 +17,12 @@ import EventsView from './views/EventsView.jsx';
 import MyPlansView from './views/MyPlansView.jsx';
 import FriendsView from './views/FriendsView.jsx';
 import ProfileView from './views/ProfileView.jsx';
-import { getCurrentUser, logOut } from './api.js';
+import { getCurrentUser, logOut, privateChatApi } from './api.js';
 import { PlansProvider } from './plans.jsx';
 
 const pages = ['Events', 'My Plans', 'Friends', 'Profile'];
 
-function Dashboard({ user, onLogout, onUserChange }) {
+function Dashboard({ user, onLogout, onUserChange, PrivateChatView }) {
   const [activePage, setActivePage] = useState('Events');
   // Opening an event's details from My Plans (or a chat card) switches to Events and
   // asks the event feed to show it. A new object each time, so the same event can reopen.
@@ -30,6 +32,18 @@ function Dashboard({ user, onLogout, onUserChange }) {
     setDetailsRequest({ id });
     setActivePage('Events');
   }
+
+  const renderPrivateChat = user && PrivateChatView
+    ? ({ friend, onClose }) => (
+      <PrivateChatView
+        key={friend.id}
+        friend={friend}
+        currentUser={user}
+        api={privateChatApi}
+        onClose={onClose}
+      />
+    )
+    : undefined;
 
   return (
     <PlansProvider enabled={Boolean(user)}>
@@ -64,14 +78,16 @@ function Dashboard({ user, onLogout, onUserChange }) {
         {activePage === 'My Plans' && (
           <MyPlansView onEventSelect={showEventDetails} onBrowse={() => setActivePage('Events')} />
         )}
-        {activePage === 'Friends' && <FriendsView onEventSelect={showEventDetails} />}
+        {activePage === 'Friends' && (
+          <FriendsView onEventSelect={showEventDetails} renderPrivateChat={renderPrivateChat} />
+        )}
         {activePage === 'Profile' && <ProfileView user={user} onUserChange={onUserChange} />}
       </div>
     </PlansProvider>
   );
 }
 
-export default function App() {
+export default function App({ PrivateChatView } = {}) {
   // null means logged out. The server decides, using the HttpOnly session cookie.
   const [user, setUser] = useState(null);
   const [checkingSession, setCheckingSession] = useState(true);
@@ -99,7 +115,13 @@ export default function App() {
     <>
       <div inert={!user}>
         {/* Changing the key clears filters/messages when the account changes. */}
-        <Dashboard key={user ? `user-${user.id}` : 'locked'} user={user} onLogout={handleLogout} onUserChange={setUser} />
+        <Dashboard
+          key={user ? `user-${user.id}` : 'locked'}
+          user={user}
+          onLogout={handleLogout}
+          onUserChange={setUser}
+          PrivateChatView={PrivateChatView}
+        />
       </div>
       {!user && <AuthDialog onLogin={setUser} />}
     </>
