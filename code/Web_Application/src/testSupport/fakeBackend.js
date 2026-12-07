@@ -5,6 +5,9 @@
 // AI-Assisted Areas: in-memory stand-in for the Python API used by frontend tests (FV-95 onward)
 // Human Contributions: Daniel Winnie: requirements and prompts, design choices, reviewed every change before committing, decided what to keep
 // Notes/Verification: used by the *.test.jsx files (npm test)
+// FV-100 (Junshuo Huang): Codex connected the shared private-chat test fixture.
+
+import { createPrivateChatMock } from './fakePrivateChat.js';
 
 // A small in-memory version of the Python API, so component tests can click through
 // whole flows (sign in, save, open My Plans, remove...) the way a person would.
@@ -72,6 +75,7 @@ export function createBackend({ events = EVENTS, now = () => NOW } = {}) {
     // A request can be held until the test calls the returned release().
     holds: new Map(),
   };
+  const privateChatRequest = createPrivateChatMock(backend, now, json);
 
   const ended = (event) => new Date(event.end) <= now();
   const publicUser = ({ password, ...user }) => user;
@@ -93,6 +97,9 @@ export function createBackend({ events = EVENTS, now = () => NOW } = {}) {
       return noContent();
     }
     if (!me) return json({ detail: 'Not logged in.' }, 401);
+    if (path === '/api/private-chats' || path.startsWith('/api/private-chats/')) {
+      return privateChatRequest(me.id, method, url, body);
+    }
 
     if (method === 'GET' && path === '/api/auth/me') return json(publicUser(me));
     if (method === 'PATCH' && path === '/api/auth/me') {

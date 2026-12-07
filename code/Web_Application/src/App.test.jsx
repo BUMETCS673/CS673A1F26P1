@@ -174,13 +174,8 @@ describe('Friends going in the whole app', () => {
 describe('Private chat entry in the whole app', () => {
   it('opens the selected mutual friend’s chat and closes it after unfollowing', async () => {
     backend.follows = new Set(['1:2', '2:1', '1:3', '1:4', '4:1']);
-    function MockChat({ friend, currentUser, onClose }) {
-      return (
-        <section aria-label={`Chat with @${friend.username}`}>
-          <p>Chatting as @{currentUser.username}</p>
-          <button type="button" onClick={onClose}>Close chat</button>
-        </section>
-      );
+    function MockChat({ conversation, currentUserId }) {
+      return <p>Conversation {conversation.id} with @{conversation.friend.username} as user {currentUserId}</p>;
     }
     render(<App PrivateChatView={MockChat} />);
     await logIn('alex');
@@ -190,18 +185,40 @@ describe('Private chat entry in the whole app', () => {
     expect(following.getByRole('button', { name: 'See plans of @sam' })).toBeTruthy();
 
     fireEvent.click(following.getByRole('button', { name: 'Message @sam' }));
-    const samChat = screen.getByRole('region', { name: 'Chat with @sam' });
-    expect(within(samChat).getByText('Chatting as @alex')).toBeTruthy();
+    const samChat = screen.getByRole('region', { name: 'Private chat with Sam' });
+    expect(await within(samChat).findByText('Conversation 1 with @sam as user 1')).toBeTruthy();
+    expect(backend.callsTo('POST', '/api/private-chats').at(-1).body).toEqual({ friend_id: 2 });
     fireEvent.click(within(samChat).getByRole('button', { name: 'Close chat' }));
-    expect(screen.queryByRole('region', { name: 'Chat with @sam' })).toBeNull();
+    expect(screen.queryByRole('region', { name: 'Private chat with Sam' })).toBeNull();
 
     fireEvent.click(following.getByRole('button', { name: 'Message @sam' }));
     fireEvent.click(following.getByRole('button', { name: 'Message @bea' }));
-    expect(screen.queryByRole('region', { name: 'Chat with @sam' })).toBeNull();
-    expect(screen.getByRole('region', { name: 'Chat with @bea' })).toBeTruthy();
+    expect(screen.queryByRole('region', { name: 'Private chat with Sam' })).toBeNull();
+    expect(await screen.findByText('Conversation 2 with @bea as user 1')).toBeTruthy();
     fireEvent.click(following.getByRole('button', { name: 'Unfollow @bea' }));
-    await waitFor(() => expect(screen.queryByRole('region', { name: 'Chat with @bea' })).toBeNull());
+    await waitFor(() => expect(screen.queryByRole('region', { name: 'Private chat with Bea' })).toBeNull());
     expect(following.queryByRole('button', { name: 'Message @bea' })).toBeNull();
+  });
+
+  it('retries opening a conversation after a server error', async () => {
+    backend.follows = new Set(['1:2', '2:1']);
+    backend.failNext('POST', '/api/private-chats', 503);
+    function MockChat({ conversation }) {
+      return <p>Opened conversation {conversation.id}</p>;
+    }
+    render(<App PrivateChatView={MockChat} />);
+    await logIn('alex');
+    goTo('Friends');
+    const following = within(await screen.findByRole('region', { name: /^Following/ }));
+    fireEvent.click(following.getByRole('button', { name: 'Message @sam' }));
+    expect((await screen.findByRole('alert')).textContent).toBe('Simulated 503 failure.');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Retry' }));
+    expect(await screen.findByText('Opened conversation 1')).toBeTruthy();
+    expect(backend.callsTo('POST', '/api/private-chats').map(({ body }) => body)).toEqual([
+      { friend_id: 2 },
+      { friend_id: 2 },
+    ]);
   });
 });
 

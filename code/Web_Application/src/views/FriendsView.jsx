@@ -7,11 +7,14 @@
 // Notes/Verification: Vite build and frontend tests with mocked API responses.
 // Friends' plans (Daniel Winnie, taking over "friends going" from the Iteration 2 plan): Claude Code (Claude Opus), ~90%;
 // "See plans" for mutual follows and the friend's upcoming plans panel. Verified with src/views/FriendsView.test.jsx and a three-account browser check.
-// FV-100 (Junshuo Huang): Codex drafted the Message entry and panel wiring from the
-// team's mutual-follow requirement. Verified with the whole-app frontend tests.
+// FV-100 (Junshuo Huang): Codex drafted the Message entry and the conversation
+// loading panel from the team's plan and Daniel's API contract. Verified with
+// the whole-app frontend tests and the mock backend.
 
 import React, { useEffect, useState } from 'react';
-import { followUser, getFollowers, getFollowing, getFriendPlans, searchUsers, unfollowUser } from '../api.js';
+import {
+  followUser, getFollowers, getFollowing, getFriendPlans, openPrivateChat, searchUsers, unfollowUser,
+} from '../api.js';
 import { formatBostonTimeRange } from '../recommendations.js';
 import { personName } from '../friendsGoing.js';
 import './FriendsView.css';
@@ -128,12 +131,47 @@ function FriendPlans({ friend, onEventSelect, onClose }) {
   );
 }
 
-/**
- * Props:
- *   onEventSelect  called with an event ID to show its details on the Events page
- *   renderPrivateChat  optional renderer called with the selected friend and a close callback
- */
-export default function FriendsView({ onEventSelect, renderPrivateChat }) {
+function PrivateChatPanel({ friend, currentUserId, PrivateChatView, onClose }) {
+  const [state, setState] = useState({ status: 'loading' });
+  const [attempt, setAttempt] = useState(0);
+
+  useEffect(() => {
+    let current = true;
+    openPrivateChat(friend.id)
+      .then((conversation) => {
+        if (current) setState({ status: 'ready', conversation });
+      })
+      .catch((error) => {
+        if (current) setState({ status: 'error', message: error.message });
+      });
+    // A reply may arrive after the user closes the chat or selects someone else.
+    return () => { current = false; };
+  }, [friend.id, attempt]);
+
+  function retry() {
+    setState({ status: 'loading' });
+    setAttempt((previous) => previous + 1);
+  }
+
+  const name = personName(friend);
+  return (
+    <section className="panel" aria-label={`Private chat with ${name}`}>
+      <button className="text-button" type="button" onClick={onClose}>Close chat</button>
+      {state.status === 'loading' && <p role="status">Opening chat with {name}…</p>}
+      {state.status === 'error' && (
+        <>
+          <p role="alert">{state.message}</p>
+          <button className="secondary-button" type="button" onClick={retry}>Retry</button>
+        </>
+      )}
+      {state.status === 'ready' && (
+        <PrivateChatView conversation={state.conversation} currentUserId={currentUserId} />
+      )}
+    </section>
+  );
+}
+
+export default function FriendsView({ onEventSelect, currentUserId, PrivateChatView }) {
   const [following, setFollowing] = useState([]);
   const [followers, setFollowers] = useState([]);
   const [listStatus, setListStatus] = useState('loading');
@@ -238,7 +276,7 @@ export default function FriendsView({ onEventSelect, renderPrivateChat }) {
         disabled={saving || listStatus !== 'ready'}
         onToggle={toggleFollow}
         onShowPlans={showPlans}
-        onMessage={renderPrivateChat ? showChat : undefined}
+        onMessage={PrivateChatView && currentUserId != null ? showChat : undefined}
       />
     );
   }
@@ -291,10 +329,15 @@ export default function FriendsView({ onEventSelect, renderPrivateChat }) {
           onClose={closePanel}
         />
       )}
-      {openPanel?.type === 'chat' && renderPrivateChat?.({
-        friend: openPanel.friend,
-        onClose: closePanel,
-      })}
+      {openPanel?.type === 'chat' && PrivateChatView && currentUserId != null && (
+        <PrivateChatPanel
+          key={openPanel.friend.id}
+          friend={openPanel.friend}
+          currentUserId={currentUserId}
+          PrivateChatView={PrivateChatView}
+          onClose={closePanel}
+        />
+      )}
       {listStatus === 'ready' && (
         <div className="friends-columns">
           <section className="panel" aria-labelledby="friends-following-heading">

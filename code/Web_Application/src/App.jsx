@@ -17,7 +17,7 @@ import EventsView from './views/EventsView.jsx';
 import MyPlansView from './views/MyPlansView.jsx';
 import FriendsView from './views/FriendsView.jsx';
 import ProfileView from './views/ProfileView.jsx';
-import { getCurrentUser, logOut, privateChatApi } from './api.js';
+import { getCurrentUser, logOut } from './api.js';
 import { PlansProvider } from './plans.jsx';
 
 const pages = ['Events', 'My Plans', 'Friends', 'Profile'];
@@ -32,18 +32,6 @@ function Dashboard({ user, onLogout, onUserChange, PrivateChatView }) {
     setDetailsRequest({ id });
     setActivePage('Events');
   }
-
-  const renderPrivateChat = user && PrivateChatView
-    ? ({ friend, onClose }) => (
-      <PrivateChatView
-        key={friend.id}
-        friend={friend}
-        currentUser={user}
-        api={privateChatApi}
-        onClose={onClose}
-      />
-    )
-    : undefined;
 
   return (
     <PlansProvider enabled={Boolean(user)}>
@@ -79,7 +67,11 @@ function Dashboard({ user, onLogout, onUserChange, PrivateChatView }) {
           <MyPlansView onEventSelect={showEventDetails} onBrowse={() => setActivePage('Events')} />
         )}
         {activePage === 'Friends' && (
-          <FriendsView onEventSelect={showEventDetails} renderPrivateChat={renderPrivateChat} />
+          <FriendsView
+            onEventSelect={showEventDetails}
+            currentUserId={user?.id}
+            PrivateChatView={PrivateChatView}
+          />
         )}
         {activePage === 'Profile' && <ProfileView user={user} onUserChange={onUserChange} />}
       </div>
