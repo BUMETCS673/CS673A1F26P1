@@ -3,9 +3,11 @@
 # Tools: OpenAI Codex, requested by Yuchen Xu
 # AI-Assisted Areas: FV-100 parameterized PostgreSQL storage and retry handling
 # Human Contributions: Yuchen Xu requested the storage task; task-owner review pending.
-# Notes/Verification: tests/live_private_chat.py against PostgreSQL.
+# Notes/Verification: tests/live_private_chat_storage.py against PostgreSQL.
 # API integration: Ji Wu and OpenAI Codex added actor-scoped listing, the forward
 # history cursor, and send status. The existing storage calls retain their contracts.
+# Starter Kit alignment: Yuchen Xu/OpenAI Codex added sender-wide deduplication
+# and the 2000-character limit; app/private_chat_storage.py exposes the new names.
 
 """Storage for two-person chat. This module does not register HTTP routes.
 
@@ -22,7 +24,7 @@ from app.database import get_connection
 
 HISTORY_LIMIT = 50
 MAX_HISTORY_LIMIT = 100
-MAX_MESSAGE_LENGTH = 4000
+MAX_MESSAGE_LENGTH = 2000
 
 
 class ConversationNotFoundError(LookupError):
@@ -123,7 +125,7 @@ def save_message(
 ) -> dict:
     """Store a message, or return the original on an identical retry.
 
-    Key scope: (conversation_id, sender_id, client_message_id). A different body
+    Key scope: (sender_id, client_message_id). A different body or conversation
     for that key raises MessageConflictError. Never replace the first message.
     """
     message, _ = save_message_with_status(conversation_id, sender_id, client_message_id, body)
@@ -137,7 +139,7 @@ def save_message_with_status(
     _positive_id(conversation_id)
     _user_id(sender_id)
     if not isinstance(body, str) or not body.strip() or len(body) > MAX_MESSAGE_LENGTH:
-        raise ValueError("Message must contain 1 to 4000 characters and non-whitespace text.")
+        raise ValueError("Message must contain 1 to 2000 characters and non-whitespace text.")
     if not isinstance(client_message_id, (str, UUID)):
         raise ValueError("client_message_id must be a UUID.")
     try:
@@ -150,19 +152,21 @@ def save_message_with_status(
         cursor.execute(
             "INSERT INTO private_messages (conversation_id, sender_id, client_message_id, body) "
             "VALUES (%s, %s, %s, %s) "
-            "ON CONFLICT (conversation_id, sender_id, client_message_id) DO NOTHING",
+            "ON CONFLICT (sender_id, client_message_id) DO NOTHING "
+            "RETURNING id, conversation_id, sender_id, client_message_id, body, created_at",
             (conversation_id, sender_id, retry_id, body),
         )
-        created = cursor.rowcount == 1
-        cursor.execute(
-            "SELECT id, conversation_id, sender_id, client_message_id, body, created_at "
-            "FROM private_messages "
-            "WHERE conversation_id = %s AND sender_id = %s AND client_message_id = %s",
-            (conversation_id, sender_id, retry_id),
-        )
         row = cursor.fetchone()
-        if row["body"] != body:
-            raise MessageConflictError("Retry key already used for a different message.")
+        created = row is not None
+        if not created:
+            cursor.execute(
+                "SELECT id, conversation_id, sender_id, client_message_id, body, created_at "
+                "FROM private_messages WHERE sender_id = %s AND client_message_id = %s",
+                (sender_id, retry_id),
+            )
+            row = cursor.fetchone()
+        if row["conversation_id"] != conversation_id or row["body"] != body:
+            raise MessageConflictError("Retry key already used for a different message or conversation.")
         row["client_message_id"] = str(row["client_message_id"])
         return row, created
 

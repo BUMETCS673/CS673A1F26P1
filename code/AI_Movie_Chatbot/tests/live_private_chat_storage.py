@@ -1,14 +1,14 @@
 # AI-USAGE SUMMARY
 # Author: Yuchen Xu (task owner); tests prepared by OpenAI Codex
 # Tools: OpenAI Codex, requested by Yuchen Xu
-# AI-Assisted Areas: PostgreSQL migration, concurrency, retry and isolation tests
+# AI-Assisted Areas: PostgreSQL migration, concurrency, retry, Starter Kit and compatibility tests
 # Human Contributions: Yuchen Xu requested implementation; task-owner review pending.
 # Notes/Verification: run with all migrations applied; CI discovers live_*.py.
 
 """FV-100 storage acceptance checks against real PostgreSQL, without HTTP routes.
 
 From AI_Movie_Chatbot, with DB_* set:
-python -m unittest discover -s tests -p live_private_chat.py -v
+python -m unittest discover -s tests -p live_private_chat_storage.py -v
 Only generated fixture accounts and an isolated migration-test schema are removed.
 Mutual-friend policy and API authentication require separate integration tests.
 """
@@ -24,6 +24,7 @@ import psycopg
 from psycopg import sql
 
 from app import private_chat as storage
+from app import private_chat_storage as kit_storage
 from app.database import get_connection
 
 DATABASE = Path(__file__).resolve().parents[2] / "User_Database"
@@ -112,15 +113,21 @@ class LivePrivateChatTests(unittest.TestCase):
             storage.save_message(conversation_id, self.alice, key, "Changed")
         self.assertEqual(storage.list_messages(conversation_id, self.alice), [original])
 
-    def test_retry_keys_are_scoped_to_sender_and_conversation(self):
+    def test_retry_keys_are_scoped_to_sender_across_conversations(self):
         conversation_id, key = self.conversation(), uuid4()
         another = storage.get_or_create_conversation(self.alice, self.charlie)["id"]
-        messages = [
-            storage.save_message(conversation_id, self.alice, key, "A"),
-            storage.save_message(conversation_id, self.bob, key, "B"),
-            storage.save_message(another, self.alice, key, "C"),
-        ]
-        self.assertEqual(len({message["id"] for message in messages}), 3)
+        first = storage.save_message(conversation_id, self.alice, key, "A")
+        second = storage.save_message(conversation_id, self.bob, key, "B")
+        with self.assertRaises(storage.MessageConflictError):
+            storage.save_message(another, self.alice, key, "A")
+        self.assertEqual(storage.list_messages(conversation_id, self.bob), [first, second])
+        self.assertEqual(storage.list_messages(another, self.charlie), [])
+        with self.assertRaises(psycopg.errors.UniqueViolation):
+            with get_connection() as connection:
+                connection.execute(
+                    "INSERT INTO private_messages (conversation_id, sender_id, client_message_id, body) "
+                    "VALUES (%s, %s, %s, 'raw duplicate')", (another, self.alice, key),
+                )
 
     def test_third_account_cannot_lookup_read_or_send(self):
         conversation_id = self.conversation()
@@ -162,7 +169,7 @@ class LivePrivateChatTests(unittest.TestCase):
 
     def test_invalid_inputs_leave_empty_history(self):
         conversation_id = self.conversation()
-        for text in ("", " \n\t", "x" * 4001, None):
+        for text in ("", " \n\t", "x" * 2001, None):
             with self.subTest(text_type=type(text).__name__), self.assertRaises(ValueError):
                 storage.save_message(conversation_id, self.alice, uuid4(), text)
         for key in ("not-a-uuid", None, 123):
@@ -177,7 +184,7 @@ class LivePrivateChatTests(unittest.TestCase):
             with self.subTest(user_id=user_id), self.assertRaises(ValueError):
                 storage.get_or_create_conversation(user_id, self.bob)
         self.assertEqual(storage.list_messages(conversation_id, self.alice), [])
-        maximum = "好" * 4000
+        maximum = "好" * 2000
         self.assertEqual(storage.save_message(conversation_id, self.alice, uuid4(), maximum)["body"], maximum)
 
     def test_database_constraints_reject_invalid_pairs_and_missing_users(self):
@@ -212,8 +219,82 @@ class LivePrivateChatTests(unittest.TestCase):
             ).fetchone()[0], 0)
         self.assertEqual(storage.list_messages(other_id, self.charlie), [other_message])
 
+    def test_starter_kit_return_shapes_and_legacy_status(self):
+        row = kit_storage.get_or_create_conversation(self.alice, self.bob)
+        cid = row["id"]
+        self.assertEqual(kit_storage.get_conversation(cid), row)
+        self.assertIsNone(kit_storage.get_conversation(9_223_372_036_854_775_807))
+        self.assertEqual(kit_storage.list_messages(cid, None, 50), [])
+        key = uuid4()
+        message, created = kit_storage.add_message(cid, self.alice, key, "  Hello  ")
+        self.assertIs(created, True)
+        self.assertEqual(message["text"], "  Hello  ")
+        self.assertNotIn("body", message)
+        self.assertEqual(kit_storage.add_message(cid, self.alice, str(key), "  Hello  "), (message, False))
+        legacy, created = storage.save_message_with_status(cid, self.alice, key, "  Hello  ")
+        self.assertIs(created, False)
+        self.assertEqual(legacy["body"], message["text"])
+        self.assertEqual(legacy["id"], message["id"])
+        self.assertEqual(kit_storage.list_messages(cid, 0, 50), [message])
+        with self.assertRaises(ValueError):
+            kit_storage.add_message(cid, self.alice, uuid4(), "x" * 2001)
+
+    def test_conversation_list_is_actor_scoped_and_latest_activity_first(self):
+        ab = self.conversation()
+        ac = kit_storage.get_or_create_conversation(self.alice, self.charlie)["id"]
+        bc = kit_storage.get_or_create_conversation(self.bob, self.charlie)["id"]
+        self.assertEqual([row["id"] for row in kit_storage.list_conversations(self.alice)], [ac, ab])
+        self.assertTrue(all(row["last_message_at"] is None for row in kit_storage.list_conversations(self.alice)))
+        kit_storage.add_message(ab, self.alice, uuid4(), "First AB")
+        kit_storage.add_message(ac, self.charlie, uuid4(), "Then AC")
+        last, _ = kit_storage.add_message(ab, self.bob, uuid4(), "Latest AB")
+        rows = kit_storage.list_conversations(self.alice)
+        self.assertEqual([row["id"] for row in rows], [ab, ac])
+        self.assertEqual(rows[0]["last_message_at"], last["created_at"])
+        self.assertEqual(kit_storage.get_conversation(ab)["last_message_at"], last["created_at"])
+        self.assertEqual({row["id"] for row in kit_storage.list_conversations(self.charlie)}, {ac, bc})
+
+    def test_polling_returns_every_new_page_without_gaps(self):
+        cid = self.conversation()
+        messages = [kit_storage.add_message(cid, self.alice, uuid4(), str(i))[0] for i in range(7)]
+        self.assertEqual(kit_storage.list_messages(cid, None, 3), messages[-3:])
+        page1 = kit_storage.list_messages(cid, 0, 3)
+        page2 = kit_storage.list_messages(cid, page1[-1]["id"], 3)
+        page3 = kit_storage.list_messages(cid, page2[-1]["id"], 3)
+        self.assertEqual(page1 + page2 + page3, messages)
+        self.assertEqual(kit_storage.list_messages(cid, page3[-1]["id"], 3), [])
+        legacy = storage.list_messages(cid, self.bob, limit=2, after_id=page1[-1]["id"])
+        self.assertEqual([row["id"] for row in legacy], [row["id"] for row in messages[3:5]])
+        for after_id, limit in ((-1, 50), (True, 50), ("1", 50), (None, 0), (None, 101)):
+            with self.subTest(after_id=after_id, limit=limit), self.assertRaises(ValueError):
+                kit_storage.list_messages(cid, after_id, limit)
+
 
 class PrivateChatUpgradeTests(unittest.TestCase):
+    def test_upgrade_from_previous_draft_keeps_existing_private_history(self):
+        schema = "private_upgrade_v1_" + secrets.token_hex(8)
+        with get_connection() as connection:
+            connection.execute(sql.SQL("CREATE SCHEMA {}").format(sql.Identifier(schema)))
+        self.addCleanup(self.drop_schema, schema)
+        with get_connection() as connection:
+            connection.execute(sql.SQL("SET LOCAL search_path TO {}").format(sql.Identifier(schema)))
+            connection.execute((DATABASE / "init.sql").read_text())
+            connection.execute((Path(__file__).parent / "fixtures" / "private_chat_v1.sql").read_text())
+            connection.execute("INSERT INTO private_conversations (user_low_id, user_high_id) VALUES (1, 2)")
+            key = uuid4()
+            message = connection.execute(
+                "INSERT INTO private_messages (conversation_id, sender_id, client_message_id, body) "
+                "VALUES (1, 1, %s, %s) RETURNING *", (key, "x" * 4000),
+            ).fetchone()
+            migration = (DATABASE / "migrations" / "006_private_chats.sql").read_text()
+            connection.execute(migration)
+            connection.execute(migration)
+            self.assertEqual(connection.execute("SELECT * FROM private_messages").fetchall(), [message])
+            self.assertIsNotNone(connection.execute(
+                "SELECT indexname FROM pg_indexes WHERE schemaname = %s "
+                "AND indexname = 'private_messages_sender_retry_idx'", (schema,),
+            ).fetchone())
+
     def test_repeatable_upgrade_preserves_existing_and_new_data(self):
         # Build an actual pre-006 schema without modifying the developer's tables.
         schema = "private_upgrade_" + secrets.token_hex(8)
@@ -224,7 +305,7 @@ class PrivateChatUpgradeTests(unittest.TestCase):
             connection.execute(sql.SQL("SET LOCAL search_path TO {}").format(sql.Identifier(schema)))
             connection.execute((DATABASE / "init.sql").read_text())
             for migration in sorted((DATABASE / "migrations").glob("*.sql")):
-                if migration.name < "006_private_chat.sql":
+                if migration.name < "006_private_chats.sql":
                     connection.execute(migration.read_text())
             connection.execute("UPDATE users SET display_name = 'Existing name', "
                                "password_hash = 'existing hash', activity_preferences = ARRAY['Music'] WHERE id = 1")
@@ -241,7 +322,7 @@ class PrivateChatUpgradeTests(unittest.TestCase):
                 ).fetchall() for table in tables}
 
             before = snapshot()
-            migration = (DATABASE / "migrations" / "006_private_chat.sql").read_text()
+            migration = (DATABASE / "migrations" / "006_private_chats.sql").read_text()
             connection.execute(migration)
             cid = connection.execute(
                 "INSERT INTO private_conversations (user_low_id, user_high_id) VALUES (1, 2) RETURNING id",

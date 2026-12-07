@@ -25,7 +25,7 @@ Run the standalone checks from `code/AI_Movie_Chatbot`.
 python -m unittest discover -s tests -p "test_private_chat_permissions.py" -v
 ```
 
-Run the same core cases through `create_app()` and PostgreSQL after applying the existing migrations through `006_private_chat.sql`. This suite uses separate sessions and removes its own fixture accounts.
+Run the same core cases through `create_app()` and PostgreSQL after applying the existing migrations through `006_private_chats.sql`. This suite uses separate sessions and removes its own fixture accounts.
 
 ```bash
 python -m unittest discover -s tests -p "live_private_chat_api.py" -v
