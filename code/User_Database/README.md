@@ -219,3 +219,14 @@ every migration automatically on each start; running them by hand is also safe.
 **Human Contributions:** Yuchen Xu edited the SQL files, executed and tested the migration, verified database records, and committed the changes to GitHub.
 
 **Notes/Verification:** The migration was run twice on an existing database. Both sample users and their original IDs were preserved, and the new account fields were verified in PostgreSQL.
+
+## Private chat storage (FV-100)
+
+`migrations/006_private_chats.sql` adds `private_conversations` and
+`private_messages` for two-person chat. It preserves the existing users, follows,
+sessions, plans and Chatbot history (`chat_messages`). The startup script applies
+it automatically, including on existing volumes; it is safe to run again.
+
+See [FV-100 storage integration](../../doc/FV-100-private-chat-storage.md) for the
+schema, Python function contract, retry rules, permission boundaries and live
+PostgreSQL checks. API and UI integration remain separate team tasks.
