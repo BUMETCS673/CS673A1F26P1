@@ -222,7 +222,7 @@ every migration automatically on each start; running them by hand is also safe.
 
 ## Private chat storage (FV-100)
 
-`migrations/006_private_chat.sql` adds `private_conversations` and
+`migrations/006_private_chats.sql` adds `private_conversations` and
 `private_messages` for two-person chat. It preserves the existing users, follows,
 sessions, plans and Chatbot history (`chat_messages`). The startup script applies
 it automatically, including on existing volumes; it is safe to run again.
