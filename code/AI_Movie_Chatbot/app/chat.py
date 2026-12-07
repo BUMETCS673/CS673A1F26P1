@@ -1,8 +1,8 @@
 # AI-USAGE SUMMARY
-# Authors: Daniel Winnie
+# Authors: Daniel Winnie, Ryan Chiu
 # Tools: Claude Code (Claude Opus), prompted by Daniel Winnie
-# Overall AI Contribution: ~90%
-# AI-Assisted Areas: matching parsed chat constraints (FV-124) against the event catalog (FV-122/123) for FV-125; shared place matching and preference order (FV-127) wired in
+# Overall AI Contribution: ~70%
+# # AI-Assisted Areas: matching parsed chat constraints (FV-124) against the event catalog (FV-122/123) for FV-125; shared place matching and preference order (FV-127) wired in; Ryan Chiu (FV-129): AI model fallback in answer(), drafted with Claude (Anthropic)
 # Human Contributions: Daniel Winnie: requirements and prompts, design choices, reviewed every change before committing, decided what to keep
 # Notes/Verification: tests/test_chat.py with a fixed Boston reference time and the fixture catalog
 
@@ -16,6 +16,7 @@ from datetime import date, datetime, time, timedelta
 from typing import Any
 from zoneinfo import ZoneInfo
 
+from app.ai_parser import parse_with_model
 from app.event_catalog import remove_ended, sort_by_start
 from app.place_matching import location_matches
 from app.preference_order import order_by_preferences
@@ -82,8 +83,17 @@ def find_matches(
 def answer(
     message: str, events: list[dict[str, Any]], now: datetime, preferences: list[str] | None = None,
 ) -> dict[str, Any]:
-    """The chat reply: what the parser understood plus the matching events."""
+    """The chat reply: what the parser understood plus the matching events.
+
+    Only when the rule-based parser needs clarification do we ask the AI model.
+    If the model returns None, raises, or times out, the original clarification stays.
+    """
     interpretation = parse_event_request(message, now=now)
+    if interpretation["needs_clarification"]:
+        try:
+            interpretation = parse_with_model(message, now) or interpretation
+        except Exception:  # any model problem keeps the original clarification
+            pass
     return {
         "interpretation": interpretation,
         "events": find_matches(interpretation, events, now, preferences),
