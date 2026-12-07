@@ -9,6 +9,8 @@
 // Follow API wrappers (Junshuo Huang, FV-92): OpenAI Codex drafted the code from the existing API contract.
 // Overall AI Contribution (FV-92): 100% of the initial code draft.
 // Notes/Verification (FV-92): frontend tests with mocked API responses.
+// FV-100 (Junshuo Huang): Codex drafted the wrappers from Daniel's shared API
+// contract. The frontend tests verify the routes, query, and retry ID.
 
 // Small wrappers around the Python API. Relative URLs go through Vite's /api proxy,
 // and the browser sends the HttpOnly session cookie automatically.
@@ -46,6 +48,26 @@ export const getFollowing = () => request('/api/following');
 export const getFollowers = () => request('/api/followers');
 export const followUser = (id) => request(`/api/following/${id}`, { method: 'PUT' });
 export const unfollowUser = (id) => request(`/api/following/${id}`, { method: 'DELETE' });
+
+export const openPrivateChat = (friendId) =>
+  request('/api/private-chats', { method: 'POST', body: { friend_id: friendId } });
+
+export const listPrivateChats = () => request('/api/private-chats');
+
+export function getPrivateMessages(id, after, limit) {
+  const query = new URLSearchParams();
+  if (after != null) query.set('after', after);
+  if (limit != null) query.set('limit', limit);
+  const search = query.size ? `?${query}` : '';
+  return request(`/api/private-chats/${encodeURIComponent(id)}/messages${search}`);
+}
+
+// The caller supplies the same client_message_id each time it retries.
+export const sendPrivateMessage = (id, { text, client_message_id }) =>
+  request(`/api/private-chats/${encodeURIComponent(id)}/messages`, {
+    method: 'POST',
+    body: { text, client_message_id },
+  });
 
 export const getEvents = (limit = 5, offset = 0) =>
   request(`/api/events?limit=${limit}&offset=${offset}`);
