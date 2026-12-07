@@ -1,6 +1,6 @@
 # FV-100 Private Chat Permissions
 
-Ji Wu owns the permission checks and three-account regression. Daniel's API can use `app.private_chat_permissions` with the existing session dependency and Yuchen's conversation rows. The helper defaults to the same mutual-follow lookup used by Friends Going. The tests inject an in-memory lookup and run the real `require_user` dependency with three fixture sessions.
+Ji Wu owns the permission checks and three-account regression. The integration branch wires `app.private_chat_permissions` into the real FastAPI router with the existing session dependency and Yuchen's PostgreSQL storage. The standalone tests still exercise the guards with an in-memory lookup. The new live test exercises the registered router with three real database-backed sessions.
 
 ## API wiring
 
@@ -25,7 +25,13 @@ Run the standalone checks from `code/AI_Movie_Chatbot`.
 python -m unittest discover -s tests -p "test_private_chat_permissions.py" -v
 ```
 
-Once the API and storage are integrated, repeat these cases with three accounts on a test deployment. Use separate sessions for Alice, Bob, and Charlie.
+Run the same core cases through `create_app()` and PostgreSQL after applying the existing migrations through `006_private_chat.sql`. This suite uses separate sessions and removes its own fixture accounts.
+
+```bash
+python -m unittest discover -s tests -p "live_private_chat_api.py" -v
+```
+
+The HTTP contract returns `text` from the database's `body` field. `GET` with no cursor returns the latest page. `?after=<last_message_id>` returns the next page of newer messages in ascending ID order. A new send returns `201`. An identical retry returns the original message with `200`. Reusing the key for a different text returns `409`.
 
 | Setup or request | Expected result |
 | --- | --- |
@@ -38,4 +44,4 @@ Once the API and storage are integrated, repeat these cases with three accounts 
 
 | AI tool | Assistance | Team input |
 | --- | --- | --- |
-| OpenAI Codex | Drafted the route guard, stub HTTP tests, and integration notes. | Ji Wu supplied the task scope and acceptance criteria. The current frontend mock informed the follow policy. |
+| OpenAI Codex | Drafted the route guard, HTTP wiring, and stub and live PostgreSQL tests. | Ji Wu supplied the task scope and acceptance criteria. The current frontend mock informed the follow policy and response shapes. |

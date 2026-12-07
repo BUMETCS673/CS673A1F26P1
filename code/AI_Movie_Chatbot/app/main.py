@@ -13,6 +13,7 @@ from fastapi.responses import PlainTextResponse
 
 from app.routes import (
     auth, chat, events, filter_demo, follows, friends_going, health, parser_demo, plans,
+    private_chat,
 )
 
 
@@ -37,6 +38,7 @@ def create_app() -> FastAPI:
     protected.include_router(follows.router)
     protected.include_router(plans.router)
     protected.include_router(friends_going.router)
+    protected.include_router(private_chat.router)
     application.include_router(protected, prefix="/api")
 
     @application.get("/", response_class=PlainTextResponse, include_in_schema=False)
