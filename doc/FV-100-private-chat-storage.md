@@ -1,109 +1,116 @@
 # FV-100 private chat: storage integration
 
-Owner: Yuchen Xu. Implementation and tests prepared with OpenAI Codex at Yuchen's
-request; task-owner review is pending. This change provides migration and storage.
-Daniel owns the HTTP API, Ji owns mutual-friend policy, and Jibek/Junshuo own UI
-integration. No private-chat HTTP routes or UI are added here.
+Owner: Yuchen Xu. Implementation, tests and this update were prepared with OpenAI
+Codex at Yuchen's request. The update follows Daniel's Iteration 3 Starter Kit.
+Human review and explanation of the final code remain with the task owner.
 
-## Database
+## Entry points and integration
 
-`code/User_Database/migrations/006_private_chat.sql` is automatically discovered
-by `code/start_project.sh` and the live-database CI job. Apply it to an existing
-database; do not reset the Docker volume. It also works after init.sql and all
-earlier migrations on a fresh database.
+Use `from app import private_chat_storage as storage` for the Starter Kit API.
 
-| Table | Fields and guarantees |
+| Function | Result |
 | --- | --- |
-| `private_conversations` | `id`, `user_low_id`, `user_high_id`, `created_at`; ordered, distinct users and one unique pair |
-| `private_messages` | `id`, `conversation_id`, `sender_id`, `client_message_id` (UUID), `body`, `created_at`; one row per retry key |
+| `get_or_create_conversation(user_a, user_b)` | One raw conversation dictionary per sorted pair, including concurrent opens |
+| `get_conversation(conversation_id)` | Raw conversation including both participant IDs and `last_message_at`, or `None` |
+| `list_conversations(user_id)` | Only that user's candidate conversations, newest message first |
+| `list_messages(conversation_id, after_id, limit)` | `text` messages, oldest first; latest page without a cursor, first newer page with a cursor |
+| `add_message(conversation_id, sender_id, client_message_id, text)` | `(message, created)`: `True` for a new message, `False` for an identical retry |
 
-Deleting a participant deletes their conversations and the associated messages.
-Existing users, sessions, follows, Chatbot history and plans are not modified.
-`chat_messages` / `004_chat_messages.sql` belong to FV-121 Chatbot history and
-must remain separate. The new migration can be reapplied without losing data.
+Raw conversation fields are `id`, `user_low_id`, `user_high_id`, `created_at` and
+`last_message_at` (nullable). The API builds the public `friend` profile after its
+mutual-follow check. A message contains `id`, `conversation_id`, `sender_id`,
+`client_message_id` (string UUID), `text` and timezone-aware `created_at`.
 
-## Storage contract for Daniel
+The integrated branch `codex/FV-100-private-chat-api` (PR #51) already imports
+`app/private_chat.py`. That module remains supported, including actor-scoped
+`get_conversation(id, actor_id)`, `list_conversations`,
+`list_messages(id, actor_id, limit, before_id=None, after_id=...)`,
+`save_message` and `save_message_with_status`. Its message field remains `body`,
+as expected by the existing route's response conversion. The Starter Kit adapter
+returns `text`. Both entry points use the same tables, retry rules and limits.
+The list/status/forward-cursor support and per-conversation send lock reuse Ji
+Wu's integration work from PR #51; this update preserves that attribution.
 
-Import `from app import private_chat`. All operations commit before returning
-and use the existing `app.database.get_connection`. Returned dictionaries contain
-timezone-aware Python datetimes; message UUIDs are returned as strings.
+## Retry and polling behavior
 
-| Function | Return / behavior |
-| --- | --- |
-| `get_or_create_conversation(user_id, friend_id)` | Conversation dictionary; opening A/B and B/A, even concurrently, returns the same ID |
-| `get_conversation(conversation_id, user_id)` | Conversation dictionary, only for a participant |
-| `save_message(conversation_id, sender_id, client_message_id, body)` | Message dictionary; exact retry returns the original ID and timestamp |
-| `list_messages(conversation_id, user_id, limit=50, before_id=None)` | Latest page, ascending ID order; limit 1–100; empty history is `[]` |
+- Every new message has a client-generated UUID; retries reuse it and its text.
+- PostgreSQL enforces `UNIQUE (sender_id, client_message_id)` across conversations.
+- Insert uses `ON CONFLICT DO NOTHING RETURNING ...`. If nothing is inserted, a
+  separate query loads the existing row. Exact retries return the same ID and
+  timestamp; a different text or conversation raises `MessageConflictError`
+  (map to 409). No original row is overwritten or returned to a different chat.
+- New text must contain non-whitespace content and at most 2000 characters.
+- Default history limit is 50, allowed range 1–100. Without `after_id`, return
+  the latest page, oldest first. With `after_id` (including 0), return the first
+  newer page, oldest first. Advance the cursor to the last returned ID so a
+  limit does not skip messages. The frontend polls every 3 seconds.
+- Sends lock their conversation before allocating message IDs. This preserves
+  commit order within a chat and prevents a poll from skipping a lower ID whose
+  transaction is still pending. IDs may still have gaps after retries.
 
-A conversation dictionary contains `id`, `user_low_id`, `user_high_id`,
-`created_at`. A message dictionary contains `id`, `conversation_id`, `sender_id`,
-`client_message_id`, `body`, `created_at`.
+## Authorization boundary
 
-Use the first message ID in a page as `before_id` to load older history. This
-method is not an incremental polling/real-time transport. The API/UI still needs
-to choose how to refresh after another participant sends a message.
+The Starter Kit functions are trusted server operations, not HTTP endpoints.
+The API must obtain the actor from `require_user`, check participation and current
+mutual follows before each history read or send, and filter conversation lists
+through Ji's guards. Missing/inaccessible chats use the same generic 404.
+After an unfollow, hide the chat for both users and reject reads/sends; keep its
+history. The storage functions do not delete data when follows change.
 
-Retry scope is `(conversation_id, sender_id, client_message_id)`. The client must
-generate a UUID for each new send and reuse it with identical text after an
-uncertain/failed response. Reusing a key for different text raises
-`MessageConflictError`; the original row is unchanged. Concurrent identical
-retries also return one stored message. Treat IDs as opaque; sequences can have
-gaps after retries. IDs define display order, not a delivery/read acknowledgement.
+The legacy actor-scoped functions also reject nonparticipants. They do not
+replace mutual-follow authorization. `get_conversation(id)` and Starter Kit
+`list_messages` intentionally have no actor parameter: never expose them through
+an unguarded route. Database/configuration errors propagate to the existing safe
+503 handler. Render message text as plain text in React.
 
-Bodies retain their original text, including Unicode and markup. They must have
-non-whitespace content and at most 4000 characters. Render as plain text in React;
-do not insert user messages as HTML.
+## Migration and compatibility with existing volumes
 
-## Permission and error handling
+`code/User_Database/migrations/006_private_chats.sql` is automatically discovered
+by startup and CI. It replaces the singular filename from the earlier draft.
+It creates `private_conversations` and `private_messages` with sorted distinct
+user IDs, a unique pair, cascading user references and an indexed message history.
+The physical `body` column stays compatible with the already-connected API.
+Fresh databases have a 2000-character check; both Python entry points enforce it.
 
-- Obtain the actor/sender ID from `require_user`, never from a client-supplied
-  sender field. This module accepts trusted server IDs, not session tokens.
-- Ji's policy must authorize mutual follows before opening a conversation and
-  before every send. Reuse or adapt the existing `plans.mutual_friend` query.
-- For existing conversations, first use `get_conversation(id, actor_id)` to obtain
-  the peer for the policy check. Reads also require the team's agreed policy.
-  Whether old history remains readable after unfollowing is still undecided.
-- Storage rejects a third account for lookup, history and send. Both a missing
-  conversation and a nonparticipant raise `ConversationNotFoundError`. Map to
-  the same generic 404 response to avoid revealing conversation existence.
-- `MessageConflictError`: suggested HTTP 409. Invalid IDs/body/UUID/page bounds
-  raise `ValueError`: validate in request schemas (suggested HTTP 422).
-- Database and configuration errors propagate. Use the existing generic 503
-  pattern, without exposing SQL or connection settings. A missing peer triggers
-  a foreign-key error; the API should check peer eligibility before storage.
-- Pair/retry uniqueness is enforced by PostgreSQL. Participant checks run in the
-  storage functions; a privileged raw SQL connection can bypass them. This change
-  does not add row-level security or implement Ji's permission layer.
+The migration uses `CREATE TABLE IF NOT EXISTS` and `CREATE UNIQUE INDEX IF NOT
+EXISTS`; it never drops or changes an existing table. The sender-wide index is
+also added on volumes that already ran the previous draft. Existing users,
+sessions, follows, Chatbot history, plans and private messages are preserved,
+including any old message longer than 2000 characters. Such old rows remain
+readable; new sends use the new limit.
+
+If an old volume already has duplicate `(sender_id, client_message_id)` pairs,
+index creation fails explicitly. No history is silently deleted or rewritten;
+the conflicting data needs a separate reviewed correction before upgrading.
 
 ## Verification
 
-With PostgreSQL running, all migrations applied, and the normal DB_* variables
-set, run from `code/AI_Movie_Chatbot`:
+From `code/AI_Movie_Chatbot`, with the usual DB_* settings and migrations applied:
 
 ```bash
-python -m unittest discover -s tests -p 'live_private_chat.py' -v
+python -m unittest discover -s tests -v
+python -m unittest discover -s tests -p 'live_*.py' -v
 ```
 
-The checks cover reverse/concurrent conversation creation, both senders,
-persistence across connections, identical/concurrent retries, conflicting retry
-text, retry scope, a third account, pagination, input bounds, database constraints,
-account deletion and a repeatable upgrade preserving preexisting records.
+`tests/live_private_chat_storage.py` covers 18 storage/migration cases: concurrent
+opens/retries, both senders, sender-wide UUID uniqueness, conflict preservation,
+Starter Kit return shapes, legacy API compatibility, list ordering, forward
+polling, older history pages, bounds, nonparticipant access and cascading deletes.
+An isolated schema verifies repeatable upgrades with existing account data and
+private history. `tests/fixtures/private_chat_v1.sql` is a snapshot of the earlier
+migration for that upgrade test. Ji's `tests/live_private_chat.py` name is free.
 
-The upgrade test creates and removes its own isolated schema. The other tests
-create and remove uniquely named fixture users. They never reset the database.
-CI already discovers `live_*.py`, so no workflow change is needed.
+Local validation on this storage branch: 214 unit tests and 39 live database tests
+passed using the pinned dependencies and PostgreSQL 16.2. GitHub CI separately
+uses PostgreSQL 17. Integration with PR #51 is tested in an isolated checkout;
+no teammate branch is changed by that check. Against PR #51 commit `ac10898`,
+220 unit tests and 43 live database tests passed, including the existing HTTP
+three-account, unfollow, history/retry and 201/200 checks.
 
-These are storage checks. API session checks, mutual-follow authorization,
-three-account HTTP regression, UI reload/retry behavior and the Docker smoke
-test remain integration work.
-
-### Implementation validation
-
-Against base `e9aede1` with the repository's pinned Python dependencies:
-
-- Python unit suite: 214 passed.
-- Live database suite: 35 passed, including all 14 new FV-100 checks.
-- Live checks used a fresh PostgreSQL 16.2 instance with migrations 001–006.
-  The project's CI job separately uses PostgreSQL 17.
-- Python compilation and `git diff --check` passed.
-- Docker smoke testing and API/UI integration have not been performed for this change.
+That trial merge overlaps in `app/private_chat.py` because PR #51 extended the
+same original functions. Resolve its header and retry-status conflict using
+this PR's version of that file: it retains Ji's listing, forward cursor and send
+lock, and applies the Starter Kit's sender-wide key and 2000-character limit.
+Keep PR #51's routes, permission guards, API tests and frontend. The trial merge
+was verified after that resolution; the teammate's remote branch is unchanged.
+Docker/browser smoke testing and final release packaging remain separate work.
