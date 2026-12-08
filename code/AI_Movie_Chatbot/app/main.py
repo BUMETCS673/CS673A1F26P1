@@ -6,13 +6,30 @@
 # Human Contributions: Daniel Winnie: requirements and prompts, design choices (FastAPI, Docker layout, beginner-friendly comments), reviewed every change before committing, decided what to keep; Ji Wu: requirements, prompts, scope decisions, and review of FV-117/118 demo integration results
 # Notes/Verification: unit tests in AI_Movie_Chatbot/tests (65 passing), manual checks in Swagger /docs
 
+# Private friend messaging (Jibek Kelgenbaeva, FV-100):
+# Tools and AI Contribution: ChatGPT 90%
+# AI-Assisted Areas: Private messaging router registration
+# and integration with the protected API router.
+# Human Contributions: Feature requirements, implementation,
+# and integration testing.
+# Notes/Verification: All 226 backend regression tests passed.
+
 """Assemble the API. Importing this module does not start a server."""
 
 from fastapi import APIRouter, Depends, FastAPI
 from fastapi.responses import PlainTextResponse
 
 from app.routes import (
-    auth, chat, events, filter_demo, follows, friends_going, health, parser_demo, plans,
+    auth,
+    chat,
+    events,
+    filter_demo,
+    follows,
+    friend_chat,
+    friends_going,
+    health,
+    parser_demo,
+    plans,
 )
 
 
@@ -37,6 +54,9 @@ def create_app() -> FastAPI:
     protected.include_router(follows.router)
     protected.include_router(plans.router)
     protected.include_router(friends_going.router)
+    # FV-100: Authenticated private friend messaging endpoints.
+    # AI-Assisted: ChatGPT (OpenAI), prompted by Jibek Kelgenbaeva.
+    protected.include_router(friend_chat.router)
     application.include_router(protected, prefix="/api")
 
     @application.get("/", response_class=PlainTextResponse, include_in_schema=False)

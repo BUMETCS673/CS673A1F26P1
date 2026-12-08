@@ -13,6 +13,15 @@
 // Small wrappers around the Python API. Relative URLs go through Vite's /api proxy,
 // and the browser sends the HttpOnly session cookie automatically.
 
+// Private friend messaging API wrappers (Jibek Kelgenbaeva, FV-100):
+// Tools and AI Contribution: ChatGPT 90%
+// AI-Assisted Areas: API requests for opening conversations,
+// sending messages, and retrieving private message history.
+// Human Contributions: Feature requirements, API integration,
+// manual testing, and verification.
+// Notes/Verification: API integration verified through
+// three-account localhost testing.
+
 async function request(path, options = {}) {
   let response;
   try {
@@ -79,3 +88,34 @@ export const updateProfile = (changes) => request('/api/auth/me', { method: 'PAT
 export const register = (account) => request('/api/auth/register', { method: 'POST', body: account });
 export const logIn = (credentials) => request('/api/auth/login', { method: 'POST', body: credentials });
 export const logOut = () => request('/api/auth/logout', { method: 'POST' });
+
+
+// AI-USAGE SUMMARY (FV-100)
+// Authors: Jibek Kelgenbaeva
+// Tools: ChatGPT (OpenAI), prompted by Jibek Kelgenbaeva
+// Overall AI Contribution: 90%
+// AI-Assisted Areas: Private messaging API wrappers.
+// Human Contributions: Jibek Kelgenbaeva: feature requirements,
+// acceptance criteria, and implementation scope.
+// Notes/Verification: Frontend and localhost testing pending.
+
+// FV-100: Create or retrieve a private conversation with a friend.
+export const openFriendConversation = (friendId) =>
+    request(`/api/friend-chat/conversations/${friendId}`, {
+        method: 'POST'
+    });
+
+// FV-100: Retrieve the message history of a private conversation.
+export const getFriendMessages = (conversationId) =>
+    request(`/api/friend-chat/${conversationId}/messages`);
+
+// FV-100: Send a private message.
+// The client message ID prevents duplicate messages when retrying.
+export const sendFriendMessage = (conversationId, text, clientMessageId) =>
+    request(`/api/friend-chat/${conversationId}/messages`, {
+        method: 'POST',
+        body: {
+            text: text,
+            client_message_id: clientMessageId
+        }
+    });

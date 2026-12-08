@@ -219,3 +219,76 @@ every migration automatically on each start; running them by hand is also safe.
 **Human Contributions:** Yuchen Xu edited the SQL files, executed and tested the migration, verified database records, and committed the changes to GitHub.
 
 **Notes/Verification:** The migration was run twice on an existing database. Both sample users and their original IDs were preserved, and the new account fields were verified in PostgreSQL.
+
+## Private Friend Messaging Migration (FV-100)
+
+Migration `006_friend_chat.sql` creates two PostgreSQL tables for private messaging between users.
+
+### friend_conversations
+
+| Column | Meaning |
+| --- | --- |
+| `id` | Automatically generated conversation ID and primary key. |
+| `user_one_id` | First participant; foreign key referencing `users(id)`. |
+| `user_two_id` | Second participant; foreign key referencing `users(id)`. |
+| `created_at` | Timestamp recording when the conversation was created. |
+
+Participant IDs are stored in ascending order to prevent self-conversations and duplicate conversations between the same two users.
+
+### friend_messages
+
+| Column | Meaning |
+| --- | --- |
+| `id` | Automatically generated message ID and primary key. |
+| `conversation_id` | Foreign key referencing `friend_conversations(id)`. |
+| `sender_id` | Foreign key referencing `users(id)`. |
+| `message_text` | Non-blank message content, limited to 2000 characters. |
+| `client_message_id` | Client-generated UUID used to prevent duplicate messages. |
+| `created_at` | Timestamp recording when the message was sent. |
+
+A unique constraint on `conversation_id`, `sender_id`, and `client_message_id` prevents duplicate messages when the same request is retried.
+
+Foreign keys use cascading deletion. Indexes support conversation lookup and message history retrieval.
+
+Participant authorization and mutual-follow validation when opening a conversation are enforced by the Python backend.
+
+### Apply the migration
+
+The migration is applied automatically by `start_project.sh`.
+
+To apply it manually, run the following command from the `code` folder:
+
+```bash
+docker compose --project-directory User_Database exec -T database psql -v ON_ERROR_STOP=1 -U movie_admin -d movie_users < User_Database/migrations/006_friend_chat.sql
+```
+
+The migration uses `IF NOT EXISTS` and can be reapplied without deleting existing conversations or messages.
+
+### Verify the migration
+
+From the `code` folder, open PostgreSQL:
+
+```bash
+docker compose --project-directory User_Database exec database psql -U movie_admin -d movie_users
+```
+
+Inspect the tables:
+
+```sql
+\d friend_conversations
+\d friend_messages
+```
+
+Type `\q` to exit.
+
+### AI Usage Summary — FV-100
+
+**Author:** Jibek Kelgenbaeva
+
+**Tools:** ChatGPT (OpenAI)
+
+**AI-Assisted Areas:** PostgreSQL schema design, table definitions, foreign keys, constraints, duplicate prevention, indexes, and documentation.
+
+**Human Contributions:** Feature requirements, acceptance criteria, implementation, migration execution, and manual verification.
+
+**Notes/Verification:** The migration was applied to the local PostgreSQL database. Message storage, retrieval, persistence, and duplicate prevention were verified through localhost testing.

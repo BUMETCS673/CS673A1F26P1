@@ -8,13 +8,27 @@
 // Friends' plans (Daniel Winnie, taking over "friends going" from the Iteration 2 plan): Claude Code (Claude Opus), ~90%;
 // "See plans" for mutual follows and the friend's upcoming plans panel. Verified with src/views/FriendsView.test.jsx and a three-account browser check.
 
+// Private friend messaging (Jibek Kelgenbaeva, FV-100):
+// Tools: ChatGPT (OpenAI), prompted by Jibek Kelgenbaeva.
+// Overall AI Contribution: 90%
+// AI-Assisted Areas: Message button, chat component integration,
+// and conversation visibility for mutual friends.
+// Human Contributions: Jibek Kelgenbaeva supplied feature
+// requirements, acceptance criteria, and implementation scope.
+// Notes/Verification: Message button and private chat integration
+// verified through three-account localhost testing.
+// All 99 frontend regression tests passed.
+// Production build completed successfully.
+
+
 import React, { useEffect, useState } from 'react';
 import { followUser, getFollowers, getFollowing, getFriendPlans, searchUsers, unfollowUser } from '../api.js';
 import { formatBostonTimeRange } from '../recommendations.js';
 import { personName } from '../friendsGoing.js';
+import FriendChat from '../components/FriendChat.jsx';
 import './FriendsView.css';
 
-function AccountRow({ account, following, followsYou, disabled, onToggle, onShowPlans }) {
+function AccountRow({ account, following, followsYou, disabled, onToggle, onShowPlans, onShowChat }) {
   const action = following ? 'Unfollow' : followsYou ? 'Follow back' : 'Follow';
   const relationship = following && followsYou ? 'Mutual' : following ? 'Following' : 'Follows you';
 
@@ -26,6 +40,17 @@ function AccountRow({ account, following, followsYou, disabled, onToggle, onShow
         {(following || followsYou) && <span className="category-badge">{relationship}</span>}
       </div>
       <div className="friends-row-actions">
+        {/* FV-100: Private messaging is available to mutual friends. */}
+        {following && followsYou && onShowChat && (
+          <button
+            className="secondary-button"
+            type="button"
+            aria-label={`Message @${account.username}`}
+            onClick={() => onShowChat(account)}
+          >
+            Message
+          </button>
+        )}
         {following && followsYou && onShowPlans && (
           <button
             className="secondary-button"
@@ -133,6 +158,8 @@ export default function FriendsView({ onEventSelect }) {
   const [actionError, setActionError] = useState('');
   const [notice, setNotice] = useState('');
   const [planFriend, setPlanFriend] = useState(null);
+  // FV-100: Tracks the friend whose private chat is open.
+  const [chatFriend, setChatFriend] = useState(null);
 
   useEffect(() => {
     let mounted = true;
@@ -189,6 +216,8 @@ export default function FriendsView({ onEventSelect }) {
         setFollowing((previous) => previous.filter((person) => person.id !== account.id));
         // No longer mutual, so their plans are no longer visible.
         if (planFriend?.id === account.id) setPlanFriend(null);
+	// FV-100: Close the chat when the user unfollows the friend.
+	if (chatFriend?.id === account.id) setChatFriend(null);
         setNotice(`Unfollowed @${account.username}.`);
       } else {
         await followUser(account.id);
@@ -213,6 +242,7 @@ export default function FriendsView({ onEventSelect }) {
         disabled={saving || listStatus !== 'ready'}
         onToggle={toggleFollow}
         onShowPlans={setPlanFriend}
+        onShowChat={setChatFriend}
       />
     );
   }
@@ -265,6 +295,16 @@ export default function FriendsView({ onEventSelect }) {
           onClose={() => setPlanFriend(null)}
         />
       )}
+
+      {/* FV-100: Display the selected friend's private conversation. */}
+      {chatFriend && (
+        <FriendChat
+          key={chatFriend.id}
+          friend={chatFriend}
+          onClose={() => setChatFriend(null)}
+        />
+      )}
+
       {listStatus === 'ready' && (
         <div className="friends-columns">
           <section className="panel" aria-labelledby="friends-following-heading">

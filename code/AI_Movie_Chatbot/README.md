@@ -146,6 +146,42 @@ for PUT and DELETE. Both requests take an empty body.
 With PostgreSQL running and the `DB_*` variables set, run
 `python -m unittest discover -s tests -p live_follows.py -v` from this folder.
 
+### Private friend messaging (FV-100)
+
+Signed-in users can open private conversations with mutual followers, send messages, and retrieve message history. Conversations and messages are stored in PostgreSQL and remain available after refreshing the website.
+
+All endpoints require a valid login session. The sender's identity is obtained from the authenticated session rather than supplied by the client.
+
+| Endpoint | Result |
+| --- | --- |
+| `POST /api/friend-chat/conversations/{friend_id}` | 200 with an existing or newly created conversation. 403 if the accounts are not mutual followers. |
+| `POST /api/friend-chat/{conversation_id}/messages` | 200 with the stored message and timestamp. 400 for whitespace-only messages. 403 for unauthorized access. |
+| `GET /api/friend-chat/{conversation_id}/messages` | 200 with message history in chronological order. 403 for unauthorized access. |
+| `GET /api/friend-chat/conversations` | 200 with conversations belonging to the signed-in user. |
+
+Messages must contain non-whitespace text and cannot exceed 2000 characters. Invalid request bodies return 422. Each send request includes a client-generated UUID (`client_message_id`) to prevent duplicate messages when a request is retried.
+
+Missing or invalid sessions return 401. Database failures return a safe 503 response.
+
+SQL and messaging logic live in `app/friend_chat.py`; API endpoints are defined in `app/routes/friend_chat.py` and registered under the protected router in `app/main.py`.
+
+Database tables are created by migration `006_friend_chat.sql`, which is applied automatically by `start_project.sh`.
+
+Automated tests:
+
+- `tests/test_friend_chat.py`: four unit tests covering message sending, retrieval, blank messages, and authorization.
+- `tests/test_friend_chat_api.py`: eight API tests covering conversation creation, message sending, retrieval, validation, authorization, conversation listing, and database error handling.
+
+Run the FV-100 tests from `AI_Movie_Chatbot` after installing the development dependencies:
+
+```bash
+python -m unittest discover -s tests -p "test_friend_chat*.py" -v
+```
+
+All 12 FV-100 automated tests passed. The full backend regression suite passed all 226 tests.
+
+Manual localhost testing with three accounts verified message persistence, sender identity, timestamps, unauthorized access rejection, duplicate prevention, failed message retry, and private conversation listing.
+
 ### Sample events
 
 `GET /api/events?limit=10&offset=0` returns one page of upcoming events from

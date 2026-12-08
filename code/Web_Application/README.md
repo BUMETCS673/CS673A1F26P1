@@ -100,6 +100,49 @@ http://localhost:5173/src/previews/recommendations/ (or
 http://localhost:3000/src/previews/recommendations/ in Docker). Replies come from
 `src/previews/recommendations/mockResponses.js`.
 
+## Private friend messaging (FV-100)
+
+The Friends page allows signed-in users to exchange private messages with mutual followers.
+
+### How to use
+
+1. Start the project using `bash start_project.sh` from the `code` folder.
+2. Open http://localhost:3000 and log in.
+3. Navigate to the Friends page.
+4. Follow another account and have that account follow you back.
+5. Click **Message** next to the mutual friend.
+6. Enter a non-blank message and click **Send**.
+7. Click **Close** to exit the conversation.
+
+The chat displays message content, sender usernames, and timestamps in Boston local time. Message history is retrieved from PostgreSQL through the Python API and remains available after refreshing the website.
+
+The chat checks for new messages every three seconds while the conversation is open.
+
+If a message fails to send, the interface displays an error and provides a retry option. Retrying uses the original client-generated message ID to prevent duplicate messages.
+
+### Implementation files
+
+- `src/components/FriendChat.jsx`: private chat interface, message history, message input, loading states, error handling, and retry functionality.
+- `src/views/FriendsView.jsx`: Message button and integration with the Friends page.
+- `src/api.js`: API requests for opening conversations, sending messages, and retrieving message history.
+
+Private friend messaging is separate from the event recommendation chatbot.
+
+### Verification
+
+Manual localhost testing with three accounts verified:
+
+- Opening a private conversation between mutual followers.
+- Sending and receiving messages.
+- Displaying the correct sender and timestamp.
+- Preserving message history after refreshing.
+- Rejecting blank messages.
+- Preventing unauthorized accounts from reading or sending private messages.
+- Preventing duplicate messages when retrying.
+- Recovering from a failed message send.
+
+The existing frontend regression suite passed all 99 tests using `npm test`. The production build completed successfully using `npm run build`.
+
 ## Run the tests
 
 ```bash
