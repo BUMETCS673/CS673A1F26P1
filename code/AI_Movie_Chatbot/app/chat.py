@@ -2,7 +2,7 @@
 # Authors: Daniel Winnie, Ryan Chiu
 # Tools: Claude Code (Claude Opus), prompted by Daniel Winnie
 # Overall AI Contribution: ~70%
-# # AI-Assisted Areas: matching parsed chat constraints (FV-124) against the event catalog (FV-122/123) for FV-125; shared place matching and preference order (FV-127) wired in; Ryan Chiu (FV-129): AI model fallback in answer(), drafted with Claude (Anthropic)
+# AI-Assisted Areas: matching parsed chat constraints (FV-124) against the event catalog (FV-122/123) for FV-125; shared place matching and preference order (FV-127) wired in; Ryan Chiu (FV-129): AI model fallback in answer(), drafted with Claude (Anthropic)
 # Human Contributions: Daniel Winnie: requirements and prompts, design choices, reviewed every change before committing, decided what to keep
 # Notes/Verification: tests/test_chat.py with a fixed Boston reference time and the fixture catalog
 
@@ -92,7 +92,7 @@ def answer(
     if interpretation["needs_clarification"]:
         try:
             interpretation = parse_with_model(message, now) or interpretation
-        except Exception:  # any model problem keeps the original clarification
+        except Exception:  # nosec B110 - any model problem keeps the original clarification
             pass
     return {
         "interpretation": interpretation,

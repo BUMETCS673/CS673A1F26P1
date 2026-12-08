@@ -69,7 +69,8 @@ def _call_model(api_key: str, model: str, prompt: str, message: str) -> str:
         API_URL.format(model=urllib.parse.quote(model)), data=body,
         headers={"x-goog-api-key": api_key, "Content-Type": "application/json"},
     )
-    with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:
+    # Bandit B310 reviewed: always the fixed https API_URL above; the model name is URL-quoted.
+    with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:  # nosec B310
         parts = json.load(response)["candidates"][0]["content"]["parts"]
     # Skip any "thought" parts; join the answer text.
     return "".join(part.get("text", "") for part in parts if not part.get("thought"))
