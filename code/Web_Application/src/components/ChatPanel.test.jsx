@@ -3,7 +3,7 @@
 // Authors: Daniel Winnie
 // Tools: Claude Code (Claude Opus), prompted by Daniel Winnie
 // Overall AI Contribution: ~90%
-// AI-Assisted Areas: FV-125 chat integration tests (request sent, cards shown, card click, errors); FV-121 history load and clear
+// AI-Assisted Areas: FV-125 chat integration tests (request sent, cards shown, card click, errors); FV-121 history load and clear; FV-129 "Thinking…" message
 // Human Contributions: Daniel Winnie: requirements and prompts, design choices, reviewed every change before committing, decided what to keep
 // Notes/Verification: npm test
 
@@ -74,6 +74,24 @@ describe('ChatPanel', () => {
     expect(options.method).toBe('POST');
     expect(JSON.parse(options.body)).toEqual({ message: 'music' });
     expect(screen.getByText('music').closest('.from-user')).toBeTruthy();
+  });
+
+  it('shows a "Thinking…" message from the Assistant until the reply arrives', async () => {
+    render(<ChatPanel onEventSelect={() => {}} />);
+    await waitFor(() => expect(screen.queryByText('Loading earlier messages…')).toBeNull());
+    // Hold the chat reply (it may be a slow AI model call) until we release it.
+    let release;
+    fetch.mockImplementationOnce(() => new Promise((resolve) => { release = resolve; }));
+    ask('any live music in allston tomorrow evening?');
+
+    const thinking = (await screen.findByText('Thinking…')).closest('[role="status"]');
+    expect(thinking).toBeTruthy();
+    expect(thinking.textContent).toContain('Assistant');
+    expect(screen.getByRole('button', { name: 'Sending…' }).disabled).toBe(true);
+
+    release(new Response(JSON.stringify(REPLY), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    expect(await screen.findByRole('button', { name: /Acoustic evening in Back Bay/ })).toBeTruthy();
+    expect(screen.queryByText('Thinking…')).toBeNull();
   });
 
   it('reports the event ID when a card is clicked', async () => {

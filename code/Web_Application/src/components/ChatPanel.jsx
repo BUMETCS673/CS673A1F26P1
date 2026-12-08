@@ -2,7 +2,7 @@
 // Authors: Daniel Winnie (scaffold, FV-125 integration), Ji Wu (earlier parse/filter demo actions)
 // Tools: OpenAI Codex (CLI agent), prompted by Daniel Winnie; OpenAI Codex, prompted by Ji Wu (FV-117/118 demo actions); Claude Code (Claude Opus), prompted by Daniel Winnie (FV-125 chat integration)
 // Overall AI Contribution: ~90%
-// AI-Assisted Areas: chat panel scaffold; FV-125: send requests to POST /api/chat and show RecommendationResults; FV-121: load saved history, Clear history
+// AI-Assisted Areas: chat panel scaffold; FV-125: send requests to POST /api/chat and show RecommendationResults; FV-121: load saved history, Clear history; FV-129: "Thinking…" bubble while waiting, 25 s browser wait
 // Human Contributions: Daniel Winnie: requirements and prompts, design choices, reviewed every change before committing, decided what to keep; Ji Wu: requirements and review of the earlier demo actions this replaces
 // Notes/Verification: src/components/ChatPanel.test.jsx (npm test); manual browser testing on localhost:3000
 
@@ -15,6 +15,10 @@ const WELCOME = {
   text: "Ask for Boston events in your own words, for example 'music this friday after 6pm' "
     + "or 'food near North End'. Categories: Music, Arts, Food, Outdoors, Social.",
 };
+
+// The server may wait up to 15 s for the AI model (TIMEOUT_SECONDS in ai_parser.py).
+// Wait longer here, so a slow model ends in the server's clarification, not our timeout.
+const REQUEST_TIMEOUT_MS = 25000;
 
 // One saved exchange becomes the user's message and the assistant's reply.
 export function historyToMessages(history) {
@@ -79,7 +83,7 @@ export default function ChatPanel({ onEventSelect }) {
     if (!request || pendingRequest.current) return;
     const controller = new AbortController();
     pendingRequest.current = controller;
-    const timeout = setTimeout(() => controller.abort('timeout'), 15000);
+    const timeout = setTimeout(() => controller.abort('timeout'), REQUEST_TIMEOUT_MS);
     setMessages((previous) => [...previous, { sender: 'You', text: request }]);
     setDraft('');
     setIsSending(true);
@@ -156,7 +160,15 @@ export default function ChatPanel({ onEventSelect }) {
             )}
           </div>
         ))}
-        {isSending && <p role="status">Finding events…</p>}
+        {isSending && (
+          <div className="chat-message chat-thinking" role="status">
+            <strong>Assistant</strong>
+            <p>
+              <span className="thinking-dots" aria-hidden="true"><span /><span /><span /></span>
+              Thinking…
+            </p>
+          </div>
+        )}
       </div>
       <form onSubmit={handleSubmit}>
         <label htmlFor="chat-request">Your request</label>
