@@ -2,7 +2,7 @@
 # Authors: Ryan Chiu
 # Tools: Claude (Anthropic, claude.ai), prompted by Ryan Chiu
 # Overall AI Contribution: ~90%
-# AI-Assisted Areas: Gemini fallback parser for chat requests the rule-based parser cannot read; output validation
+# AI-Assisted Areas: Gemini fallback parser for chat requests the rule-based parser cannot read; output validation; 15 s model wait (Claude Code (Claude Opus), prompted by Daniel Winnie)
 # Human Contributions: Ryan Chiu: requirements, model and API choice (Gemini), API access setup, testing, reviewed and decided what to keep
 # Notes/Verification: tests/test_ai_parser.py (model mocked, no network); one real Gemini call recorded in the PR
 
@@ -24,7 +24,10 @@ from datetime import date, datetime, time
 from app.request_parser import BOSTON, BOSTON_TIMEZONE
 
 API_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
-TIMEOUT_SECONDS = 5
+# Most model replies take about 1 s, but some take 4-5 s, so 5 s was too tight.
+# The browser waits longer than this (REQUEST_TIMEOUT_MS in ChatPanel.jsx), so a
+# slow model still ends in the clarification, not a "took too long" error.
+TIMEOUT_SECONDS = 15
 CATEGORIES = ("Music", "Arts", "Food", "Outdoors", "Social")
 KEYS = ("category", "date", "time", "time_operator", "location", "location_operator")
 

@@ -2,7 +2,7 @@
 # Authors: Ryan Chiu
 # Tools: Claude (Anthropic, claude.ai), prompted by Ryan Chiu
 # Overall AI Contribution: ~90%
-# AI-Assisted Areas: unit tests for the AI model fallback (FV-129)
+# AI-Assisted Areas: unit tests for the AI model fallback (FV-129); 15 s wait test (Claude Code (Claude Opus), prompted by Daniel Winnie)
 # Human Contributions: Ryan Chiu: requirements, chose the test cases, ran and reviewed the tests
 # Notes/Verification: python -m unittest discover -s tests -v; the model is always mocked (no network)
 
@@ -100,6 +100,11 @@ class ParseWithModelTests(unittest.TestCase):
             with self.subTest(error=error), \
                     mock.patch.object(ai_parser, "_call_model", side_effect=error):
                 self.assertIsNone(ai_parser.parse_with_model(QUESTION, NOW))
+
+    def test_model_call_waits_up_to_15_seconds(self):
+        with mock.patch.object(ai_parser.urllib.request, "urlopen", side_effect=TimeoutError()) as urlopen:
+            self.assertIsNone(ai_parser.parse_with_model(QUESTION, NOW))
+        self.assertEqual(urlopen.call_args.kwargs["timeout"], 15)
 
     def test_missing_key_skips_the_model(self):
         with mock.patch.dict(os.environ, {}, clear=True), \
