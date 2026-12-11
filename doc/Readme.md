@@ -14,7 +14,7 @@ Exported from the team Google Drive for the final release (Team 1):
 | [`CS673_progressreport_team1.xlsx`](CS673_progressreport_team1.xlsx) | Progress report (updated) |
 | [`CS673_meetingminutes_team1.docx`](CS673_meetingminutes_team1.docx) | Meeting minutes (updated) |
 
-The final presentation, code walkthrough and final demo videos are linked from [`../demo/Readme.md`](../demo/Readme.md).
+The code walkthrough and final demo videos are linked from [`../demo/Readme.md`](../demo/Readme.md); the final presentation was given live in class.
 
 Supporting records used by the SDD and STD:
 [`FV-100-private-chat-storage.md`](FV-100-private-chat-storage.md),
