@@ -17,7 +17,7 @@ name so existing setups keep working.
 | --- | --- |
 | [`code/`](code/) | Runnable source code and tests |
 | [`doc/`](doc/) | Presentation, SPPP, risk management, SDD, STD, progress report, meeting minutes, demo questions |
-| [`demo/`](demo/) | Link to the iteration presentation and demo video |
+| [`demo/`](demo/) | Links to the final presentation, code walkthrough and final demo videos |
 | `README.md` | This file |
 
 ## Status: Iteration 3
@@ -166,4 +166,4 @@ Iteration 3 working notes are also in `doc/`:
 
 Introductions are in [team.md](team.md).
 
-<!-- AI-USAGE: README rewritten with Claude Code (Claude Opus) from the repository, SPPP, and Jira; facts checked against the code and test run by Daniel Winnie. Iteration 2 status and test counts updated with Claude Code on 11/18/2026 from the CI run on 6a7e432. Iteration 3 status (private chat, Gemini fallback), AI setup, architecture, layout, test counts, and bandit result updated with Claude Code on 12/07/2026 from a local run on e3656e5. -->
+<!-- AI-USAGE: README rewritten with Claude Code (Claude Opus) from the repository, SPPP, and Jira; facts checked against the code and test run by Daniel Winnie. Iteration 2 status and test counts updated with Claude Code on 11/18/2026 from the CI run on 6a7e432. Iteration 3 status (private chat, Gemini fallback), AI setup, architecture, layout, test counts, and bandit result updated with Claude Code on 12/07/2026 from a local run on e3656e5. Iteration 3 release layout (doc/ and demo/ links) updated with Claude Code on 12/10/2026. -->
