@@ -8,3 +8,7 @@ stored in the team Google Drive folder.
 | 3 (final) | Final demo video `CS673_finaldemo_team1`: link added at release |
 | 2 | [Iteration 2 presentation and demo video](https://drive.google.com/file/d/1FNb5GNIOHkWjQC2RRXLusKDRIYz9GYIY/view) (Google Drive, `Demo Video Iteration 2.mov`) |
 | 1 | Submitted on Blackboard with the Iteration 1 package (`CS673_iteration1demo_team1.mov`) |
+
+To reproduce the final demo on a local copy of the app, start it with `code/start_project.sh`, then run
+`bash demo/setup_demo_accounts.sh`. It creates the two demo accounts (Jibek and Alex) and the starting
+state the video uses: Alex follows Jibek and has the Sunday pottery open house saved.
